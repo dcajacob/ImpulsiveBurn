@@ -1,0 +1,40 @@
+BEGIN_DESC
+Tilted Delta-glider with its main engines gimballed in pitch and yaw.
+END_DESC
+BEGIN_ENVIRONMENT
+  System Sol
+  Date MJD 51982.5
+END_ENVIRONMENT
+BEGIN_FOCUS
+  Ship DG
+END_FOCUS
+BEGIN_CAMERA
+  TARGET DG
+  MODE Cockpit
+  POS 4 0 0
+  TRACKMODE TargetRelative
+  FOV 50
+END_CAMERA
+BEGIN_HUD
+  TYPE Orbit
+END_HUD
+BEGIN_PANEL
+END_PANEL
+BEGIN_SHIPS
+DG:DeltaGlider
+  STATUS Orbiting Earth
+  RPOS 6771100 0 0
+  RVEL 0 0 7672.5
+  AROT 18 35 -23
+  VROT 0 0 0
+  PRPLEVEL 0:0.8 1:1
+  MGIMBALMODE 2 0.075 0.025 -0.10 0.05
+END
+ISS:ProjectAlpha_ISS
+  STATUS Orbiting Earth
+  RPOS 6771000 0 0
+  RVEL 0 0 7672.5
+  AROT 18 35 -23
+  VROT 0 0 0
+END
+END_SHIPS

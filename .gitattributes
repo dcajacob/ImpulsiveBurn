@@ -1,0 +1,3 @@
+# Preserve the original distribution bytes and unified diff context lines.
+"/ImpulsiveBurn ReadMe.txt" -text -whitespace
+/integration/*.patch text eol=lf -whitespace
