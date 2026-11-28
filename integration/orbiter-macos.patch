@@ -80,3 +80,67 @@ index 9a38e97..cf0d34e 100644
  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
      include("${CMAKE_CURRENT_LIST_DIR}/../../../Sound/XRSound/src/NativeXRSound.cmake")
      if(NOT APPLE)
+diff --git a/Src/Orbiter/Rigidbody.h b/Src/Orbiter/Rigidbody.h
+--- a/Src/Orbiter/Rigidbody.h
++++ b/Src/Orbiter/Rigidbody.h
+@@ -87,6 +87,9 @@
+ 	// The default action is to update position and velocity vectors
+ 	// according to graviational forces. Derived types which do their
+ 	// own updates may override or augment this.
++
++	// A one-step SDK force changes the derivative at both edges of the pulse.
++	void NotifyStepForce () { stepForceUpdates = 2; }
+ 
+ 	virtual void SetPropagator (int &plevel, int &nstep) const;
+ 	// return propagator level (0..nPropLevel-1) and substep number (1..PropSubMax)
+@@ -237,6 +240,7 @@
+ 	GFieldData gfielddata;  // used for dynamic grav updates
+ 
+ private:
++	unsigned stepForceUpdates = 0;
+ 	static void SetupPropagationModes ();
+ 	// set up the dynamic time propagation modes
+ 
+diff --git a/Src/Orbiter/Rigidbody.cpp b/Src/Orbiter/Rigidbody.cpp
+--- a/Src/Orbiter/Rigidbody.cpp
++++ b/Src/Orbiter/Rigidbody.cpp
+@@ -210,7 +210,9 @@
+ 		}
+ 
+ 		// First check if we should do a stabilised state update
+-		if (bCanUpdateStabilised &&
++		const bool refreshStepForce = stepForceUpdates != 0;
++		if (refreshStepForce) --stepForceUpdates;
++		if (!refreshStepForce && bCanUpdateStabilised &&
+ 			ostep > GetRigidBodyServices().Physics().Stabilise_SLimit &&
+ 			GetRigidBodyServices().GravityContribution (cbody, cpos+GetRigidBodyServices().Reference(cbody).GPos()) > 1-GetRigidBodyServices().Physics().Stabilise_PLimit) {
+ 
+@@ -247,7 +249,13 @@
+ 
+ 				// Perform step propagation with sub-steps
+ 				s1->Set (*s0);
+-				acc = acc0, arot = arot0;
++				if (refreshStepForce) {
++					// The cached endpoint derivative belongs to the previous frame's load.
++					GetIntermediateMoments (acc, tau, *s0, 0, dt);
++					arot.Set (EulerInv_full (tau, s0->omega));
++				} else {
++					acc = acc0, arot = arot0;
++				}
+ 				rpos_add = rpos_add0, rvel_add = rvel_add0;
+ 				for (i = 0; i < nPropSubsteps; i++) {
+ 					const LinAngPropagator propagate = PropMode[PropLevel].propagator;
+diff --git a/Src/Orbiter/VesselSdk.cpp b/Src/Orbiter/VesselSdk.cpp
+--- a/Src/Orbiter/VesselSdk.cpp
++++ b/Src/Orbiter/VesselSdk.cpp
+@@ -1839,6 +1839,10 @@
+ void VESSEL::AddForce (const VECTOR3 &F, const VECTOR3 &r) const
+ {
+ 	vessel->AddForce (MakeVector(F), MakeVector(r));
++	if (F.x || F.y || F.z) {
++		if (vessel->supervessel) vessel->supervessel->NotifyStepForce ();
++		else vessel->NotifyStepForce ();
++	}
+ }
+ 
+ bool VESSEL::GetCollisionDebugData (VECTOR3 &contactPt, VECTOR3 &normal, VECTOR3 &impulseDir, VECTOR3 &leverArm, double &depth, double &impulseMag) const

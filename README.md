@@ -6,7 +6,7 @@ This is a source reconstruction of Dan CaJacob’s May 2006 Orbiter add-on. The 
 
 ## Install the release
 
-Download the archive for your platform and verify it against `SHA256SUMS` on the [releases page](https://github.com/dcajacob/ImpulsiveBurn/releases).
+Download the archive for your platform and verify it against `SHA256SUMS-macos` for Mac or `SHA256SUMS` for Windows and Linux. Both checksum files accompany the [release](https://github.com/dcajacob/ImpulsiveBurn/releases).
 
 - **Windows x64** — Extract the ZIP into the modern Orbiter installation containing `Orbiter.exe`. The release target is the [Orbiter x64 OpenGL package from run 44952030665](https://github.com/dcajacob/orbiter-cross-platform/actions/runs/44952030665).
 - **Ubuntu 26.04 x86-64** — Extract the tarball into a new directory. It contains the matching native cockpit executable, modules, OpenGL renderer, and a sample scenario and config. Supply the stock Orbiter assets, celestial data and planet archives from your native Orbiter setup. The host's [resource preparation script](https://github.com/dcajacob/orbiter-cross-platform/blob/30574b6f30f9edc54575d2a20c01a4bf31f82254/Tests/Production/NativeScene/prepare.py) accepts `--data`, `--planets`, `--destination` and `--delta-glider`. Copy `Fonts/architext.regular.ttf` from your stock Orbiter installation into the prepared assets’ `Fonts` directory. Run from the extracted directory on an X11 display with hardware or Mesa OpenGL:
