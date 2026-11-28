@@ -19,6 +19,17 @@ mkdir -p flight
   --save "$PWD/flight/saved.scn" --evidence "$PWD/flight" --run
 ```
 
+### macOS 15 on Apple Silicon and Intel
+
+Choose the archive for your processor (`arm64` for Apple Silicon, `x86_64` for Intel). Each includes the matching Orbiter cockpit, Qt Launchpad, the add-on, and a stock-data installer. Open Terminal in the extracted package directory and use a native Python 3.11 or later:
+
+```sh
+python3 install.py "$HOME/ImpulsiveBurn Orbiter"
+bash "$HOME/ImpulsiveBurn Orbiter/runtime/Fly ImpulsiveBurn.command"
+```
+
+The installer downloads about 4.1 GB of checksum-verified Orbiter data on first use. Supply a new installation directory. To reuse your data cache, pass `--cache /path/to/cache`. The sample starts with ImpulsiveBurn enabled and the Delta-glider’s main engines gimballed. On a Mac keyboard configured for media keys, use **Control+Fn+F4** to open custom functions. These packages use ad-hoc signing and have no Apple Developer ID notarization.
+
 ## Fly a burn
 
 1. Enable **ImpulsiveBurn** in the Windows Launchpad’s **Modules** tab. In the native cockpit, add `ImpulsiveBurn` on its own line inside the `ACTIVE_MODULES` block in `Orbiter.cfg`.

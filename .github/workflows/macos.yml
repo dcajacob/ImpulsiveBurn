@@ -38,6 +38,7 @@ jobs:
           repository: dcajacob/orbiter-cross-platform
           ref: ${{ env.MAC_HOST }}
           path: orbiter
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
