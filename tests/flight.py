@@ -31,7 +31,7 @@ def click(replay, tick, x, y):
         replay.append(f'{tick + offset},pre,ui,{event} {x} {y} -')
 
 
-def fly(args, name, step, text='', main=False, cancel=False, station=False):
+def fly(args, name, step, text='', main=False, cancel=False, station=False, paused=''):
     out = args.output / name
     out.mkdir(parents=True, exist_ok=False)
     (out / 'Orbiter.cfg').write_text(CONFIG)
@@ -46,29 +46,51 @@ def fly(args, name, step, text='', main=False, cancel=False, station=False):
         click(replay, 19, 211, 124)
     if text:
         click(replay, 25, 192 if cancel else 107, 149)
+    if paused:
+        replay.append('24,before,pause,1')
+        # Physics pre-step callbacks stop while paused. UI frames still run.
+        replay = [line.replace(',pre,ui,', ',before,ui,') for line in replay]
+        if paused in ('cancel', 'close'):
+            x, y = (192, 149) if paused == 'cancel' else (399, 70)
+            actions = []
+            click(actions, 32, x, y)
+            replay.extend(line.replace(',pre,ui,', ',before,ui,') for line in actions)
+        if paused == 'focus':
+            replay.extend(['32,before,focus,ISS', '35,before,focus,DG'])
+        replay.append('40,before,pause,0')
+    replay[1:] = sorted(replay[1:], key=lambda line: int(line.split(',', 1)[0]))
     (out / 'replay.csv').write_text('\n'.join(replay) + '\n')
     scenario = HERE / 'gimballed-deltaglider.scn'
     if station:
         source = scenario.read_text().replace('  Ship DG', '  Ship ISS').replace('  TARGET DG', '  TARGET ISS')
         scenario = out / 'station.scn'
         scenario.write_text(source)
+    frames = 50 if paused else 36
     command = [args.executable, '--config', out / 'Orbiter.cfg', '--scenario', scenario,
                '--modules', args.modules, '--assets', args.assets, '--data', args.data, '--planets', args.planets,
-               '--evidence', out, '--save', out / 'saved.scn', '--replay', out / 'replay.csv', '--frames', '36',
+               '--evidence', out, '--save', out / 'saved.scn', '--replay', out / 'replay.csv', '--frames', str(frames),
                '--fixed-step', str(step), '--fixed-ui-clock', '--run']
     with (out / 'console.txt').open('w') as log:
         subprocess.run(command, cwd=out, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
     lifecycle = json.loads((out / 'graphics-lifecycle.json').read_text())
-    assert lifecycle['successful_presents'] == 36 and lifecycle['context_deleted'], name
+    assert lifecycle['successful_presents'] == frames and lifecycle['context_deleted'], name
     with (out / 'menu-windows.csv').open() as f:
         windows = list(csv.DictReader(f))
     names = {r['name'] for r in windows}
     assert 'ImpulsiveBurn' in names and any('Custom functions' in n for n in names), name
-    visible_at_end = any(r['name'] == 'ImpulsiveBurn' and int(r['frame']) == 36 for r in windows)
-    assert visible_at_end == (not cancel), name
+    visible_at_end = any(r['name'] == 'ImpulsiveBurn' and int(r['frame']) == frames for r in windows)
+    assert visible_at_end == (not cancel and paused not in ('close', 'cancel')), name
     with (out / 'cockpit-state.csv').open() as f:
         rows = list(csv.DictReader(f))
-    assert [int(r['tick']) for r in rows] == list(range(37)), name
+    ticks = [int(r['tick']) for r in rows]
+    expected = list(range(frames + 1))
+    if paused:
+        expected = list(range(25)) + [24] * 16 + list(range(25, frames - 16 + 1))
+    assert ticks == expected, (name, ticks)
+    if paused == 'focus':
+        with (out / 'lifetime-events.csv').open() as f:
+            changes = [r['object'] for r in csv.DictReader(f) if r['phase'] == 'input.focus']
+        assert changes == ['ISS', 'DG'], (name, changes)
     return rows
 
 
@@ -76,23 +98,23 @@ def unit(vector):
     return [x / math.hypot(*vector) for x in vector]
 
 
-def check(name, coast, burn, delta_v, main=False):
+def check(name, coast, burn, delta_v, main=False, earliest=27, latest=30):
     # The stock DG stores each gimbal as x/z and y/z. Its two mains are equally rated.
     axis = (0, 0, 1)
     if main:
         left, right = unit((-0.10, 0.075, 1)), unit((0.05, 0.025, 1))
         axis = unit([a + b for a, b in zip(left, right)])
     fired_at = None
-    for before, after in zip(coast, burn):
+    for index, (before, after) in enumerate(zip(coast, burn, strict=True)):
         tick = int(after['tick'])
         difference = [float(after[k]) - float(before[k]) for k in ('vx', 'vy', 'vz')]
         assert after['mass'] == before['mass'] and after['fuel'] == before['fuel'], (name, tick)
         for k in ('wx', 'wy', 'wz'):
             assert abs(float(after[k]) - float(before[k])) < 1e-6, (name, tick, k)
         if fired_at is None and math.hypot(*difference) > 1e-6:
-            assert delta_v and 27 <= tick <= 30, (name, tick, difference)
+            assert delta_v and earliest <= tick <= latest, (name, tick, difference)
             fired_at = tick
-            attitude = coast[tick - 1]
+            attitude = coast[index - 1]
             target = [delta_v * sum(float(attitude[f'm{i}{j}']) * axis[j - 1] for j in (1, 2, 3))
                       for i in (1, 2, 3)]
         if fired_at is not None:
@@ -120,6 +142,12 @@ def main():
     coast = fly(args, 'station-coast', 0.125, station=True)
     burn = fly(args, 'station-main', 0.125, '100m/s', main=True, station=True)
     check('station without main engines', coast, burn, 0)
+    coast = fly(args, 'paused-coast', 0.125, paused='hold')
+    for action in ('hold', 'cancel', 'close', 'focus'):
+        if action == 'focus':
+            coast = fly(args, 'paused-focus-coast', 0.125, paused='focus')
+        burn = fly(args, 'paused-' + action, 0.125, '100m/s', paused=action)
+        check(action, coast, burn, 100 if action == 'hold' else 0, earliest=25, latest=25)
 
 
 if __name__ == '__main__':

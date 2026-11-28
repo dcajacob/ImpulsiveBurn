@@ -4,12 +4,29 @@ Apply a signed change in velocity to the focused spacecraft in one simulation st
 
 This is a source reconstruction of Dan CaJacob’s May 2006 Orbiter add-on. The original distribution contained a Windows DLL and README. The burn calculation was reconstructed from the DLL, and the SDK DialogTemplate sample supplied the custom-command registration pattern. The original documentation and redistribution terms are included in [the 2006 README](ImpulsiveBurn%20ReadMe.txt).
 
+## Install the release
+
+Download the archive for your platform and verify it against `SHA256SUMS` on the [releases page](https://github.com/dcajacob/ImpulsiveBurn/releases).
+
+- **Windows x64** — Extract the ZIP into the modern Orbiter installation containing `Orbiter.exe`. The release target is the [Orbiter x64 OpenGL package from run 44952030665](https://github.com/dcajacob/orbiter-cross-platform/actions/runs/44952030665).
+- **Ubuntu 26.04 x86-64** — Extract the tarball into a new directory. It contains the matching native cockpit executable, modules, OpenGL renderer, and a sample scenario and config. Supply the stock Orbiter assets, celestial data and planet archives from your native Orbiter setup. The host's [resource preparation script](https://github.com/dcajacob/orbiter-cross-platform/blob/30574b6f30f9edc54575d2a20c01a4bf31f82254/Tests/Production/NativeScene/prepare.py) accepts `--data`, `--planets`, `--destination` and `--delta-glider`. Copy `Fonts/architext.regular.ttf` from your stock Orbiter installation into the prepared assets’ `Fonts` directory. Run from the extracted directory on an X11 display with hardware or Mesa OpenGL:
+
+```sh
+mkdir -p flight
+./orbiter-production --assets /path/to/assets --data /path/to/celestial-data \
+  --planets /path/to/planet-data --modules "$PWD/NativeModules" \
+  --config Orbiter.cfg --scenario gimballed-deltaglider.scn \
+  --save "$PWD/flight/saved.scn" --evidence "$PWD/flight" --run
+```
+
 ## Fly a burn
 
 1. Enable **ImpulsiveBurn** in the Windows Launchpad’s **Modules** tab. In the native cockpit, add `ImpulsiveBurn` on its own line inside the `ACTIVE_MODULES` block in `Orbiter.cfg`.
 2. During flight, press **Ctrl+F4** and select **ImpulsiveBurn**.
 3. Enter the delta-v. A bare `0.1` means **100 m/s**. Explicit units work too, including `100 m/s` and `-0.1 km/s`.
 4. Choose **Vessel +Z** (the original default) or **Main engines**, then select **Execute Burn**. A negative value reverses the chosen direction. The dialog shows the vessel and signed delta-v after applying the burn.
+
+While paused, **Execute Burn** queues the request for the next physics step. **Cancel**, closing the dialog, or switching vessel focus discards it, even if you switch back before resuming. A later valid entry replaces the queued request.
 
 Both modes apply a force at the centre of mass for one physics step, preserving the teaching add-on’s fuel-free, torque-free impulse. The force magnitude is vessel mass times requested velocity change in m/s divided by simulation step duration. In engine mode the module reads the current local direction of each thruster in Orbiter’s main group, weights it by its maximum vacuum thrust, and normalizes the sum. This follows engine gimbals at idle. If the group is absent or its vectors cancel, the dialog reports the problem and the vessel continues coasting.
 
@@ -49,5 +66,5 @@ On an X11 display, substitute paths from a prepared native Orbiter cockpit build
 python3 tests/flight.py --executable /path/to/orbiter-production \
   --assets /path/to/assets --data /path/to/celestial-data \
   --modules /path/to/NativeModules --planets /path/to/planet-data \
-  --output /tmp/impulsive-burn-flights
+  --output "$PWD/impulsive-burn-flights"
 ```

@@ -1,25 +1,28 @@
 diff --git a/Src/Orbiter/Production/NativeApplication.cpp b/Src/Orbiter/Production/NativeApplication.cpp
+index 7493c233..b2116f68 100644
 --- a/Src/Orbiter/Production/NativeApplication.cpp
 +++ b/Src/Orbiter/Production/NativeApplication.cpp
-@@ -245,6 +245,8 @@
+@@ -245,6 +245,9 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
      FlightControls controls;FlightReplay replay;FlightInput input;
  #ifdef ORBITER_NATIVE_COCKPIT
      NativeAnnotations annotations;
 +    std::unique_ptr<NativeModule> impulsiveBurn;
++    void (*burnFocusChanged)(OBJHANDLE, OBJHANDLE) = nullptr;
 +    void (*burnPreStep)(double, double, double) = nullptr;
      std::string playbackDirectory;
      std::ifstream systemPlayback;
      bool recording=false;
-@@ -736,6 +738,8 @@
+@@ -736,6 +739,9 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
          if(playback && system)EndPlayback();
  #ifdef ORBITER_NATIVE_COCKPIT
          if(scenarioInterpreter) {oapiDelInterpreter(scenarioInterpreter);scenarioInterpreter=nullptr;}
++        burnFocusChanged = nullptr;
 +        burnPreStep = nullptr;
 +        impulsiveBurn.reset();
  #endif
          if(render.graphics)render.graphics->CloseSession();
          if(baseResources){Base::DestroyStaticDeviceObjects();baseResources=false;}
-@@ -784,9 +788,11 @@
+@@ -784,9 +790,11 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
  #endif
  #ifdef ORBITER_NATIVE_COCKPIT
          bool terminalMfdRequested=false;
@@ -33,19 +36,28 @@ diff --git a/Src/Orbiter/Production/NativeApplication.cpp b/Src/Orbiter/Producti
          }
  #else
          if(!settings.GetActiveModules().empty())unsupported("application plugins in this external-view host");
-@@ -882,6 +888,11 @@
+@@ -882,6 +890,12 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
          }
          CreateCockpitGui();guiCreated=true;
          render.graphics->InitGui();
 +        if (impulsiveBurnRequested) {
 +            impulsiveBurn = std::make_unique<NativeModule>(
 +                resources.modules.Resolve("Plugin/ImpulsiveBurn.so"), ORBITER_NATIVE_PLUGIN, this);
++            burnFocusChanged = reinterpret_cast<decltype(burnFocusChanged)>(impulsiveBurn->Symbol("opcFocusChanged"));
 +            burnPreStep = reinterpret_cast<decltype(burnPreStep)>(impulsiveBurn->Symbol("opcPreStep"));
 +        }
          static bool modesRegistered=false;if(!modesRegistered){Instrument::RegisterBuiltinModes();modesRegistered=true;}
          if(terminalMfdRequested)scripts.LoadTerminalMfd();
          Instrument::GlobalInit(render.graphics);instrumentResources=true;
-@@ -1190,6 +1201,7 @@
+@@ -1126,6 +1140,7 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
+     void ModuleFocusChanged(Vessel* now,Vessel* previous) override {
+         LifetimeEvent("module.focus",now->Name(),previous?previous->Name():"");
+ #ifdef ORBITER_NATIVE_COCKPIT
++        if (burnFocusChanged) burnFocusChanged(now, previous);
+         if(settings.CfgRecPlayPrm.bRecordFocus)RecordSystemEvent("FOCUS",now->Name());
+ #endif
+     }
+@@ -1190,6 +1205,7 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
  #ifdef ORBITER_NATIVE_COCKPIT
          if(playbackTrace.is_open() && !completedTicks)playback_observation::Row(playbackTrace,0);
          if(!cockpitObserved && render.camera->IsInternal()){CockpitSnapshot();cockpitObserved=true;}
@@ -54,9 +66,10 @@ diff --git a/Src/Orbiter/Production/NativeApplication.cpp b/Src/Orbiter/Producti
          for(UInt32 i=0;i<system->nVessel();++i)system->GetVessel(i)->ModulePreStep(time.SimT0,time.SimDT,time.MJD0);}
      void PlaybackStep() override {
 diff --git a/Src/Orbiter/Production/NativeVessels.cmake b/Src/Orbiter/Production/NativeVessels.cmake
+index 3e472443..89485fc5 100644
 --- a/Src/Orbiter/Production/NativeVessels.cmake
 +++ b/Src/Orbiter/Production/NativeVessels.cmake
-@@ -29,6 +29,10 @@
+@@ -29,6 +29,10 @@ add_dependencies(production_native_vessel_observer native_shuttlepb)
  add_executable(orbiter-production NativeApplication.cpp)
  target_link_libraries(orbiter-production PRIVATE orbiter_production_vessels)
  add_dependencies(orbiter-production native_shuttlepb)
@@ -68,9 +81,10 @@ diff --git a/Src/Orbiter/Production/NativeVessels.cmake b/Src/Orbiter/Production
  option(ORBITER_BUILD_ATLANTIS_DIAGNOSTIC "Build isolated unqualified Atlantis simulation test host" OFF)
  if(ORBITER_BUILD_ATLANTIS_DIAGNOSTIC)
 diff --git a/Src/Plugin/CMakeLists.txt b/Src/Plugin/CMakeLists.txt
+index c172af91..2f0e8f4a 100644
 --- a/Src/Plugin/CMakeLists.txt
 +++ b/Src/Plugin/CMakeLists.txt
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,7 @@ set(MODULE_COMMON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Common)
  add_subdirectory(ExtMFD)
  add_subdirectory(FlightData)
  add_subdirectory(Framerate)

@@ -10,15 +10,27 @@
 #include "Orbitersdk.h"
 #endif
 #include "imgui.h"
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <locale>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
 
 namespace {
+// A focus change can originate on the native host's script thread.
+std::atomic<unsigned long long> focusGeneration{0};
+
+struct PendingBurn {
+    double metresPerSecond;
+    bool mainEngines;
+    const VESSEL *vessel;
+    unsigned long long focusGeneration;
+};
+
 bool ParseDeltaV(const char *input, double &metresPerSecond)
 {
     std::istringstream number(input);
@@ -69,7 +81,7 @@ public:
 
     void Reset()
     {
-        pendingMetresPerSecond = 0;
+        pending.reset();
         useMainEngines = false;
         input[0] = '\0';
         lastBurn[0] = '\0';
@@ -79,12 +91,15 @@ public:
 
     void PreStep(double seconds)
     {
-        if (pendingMetresPerSecond == 0 || !(seconds > 0) || !std::isfinite(seconds)) return;
-        const double deltaV = std::exchange(pendingMetresPerSecond, 0.0);
+        DiscardAfterFocusChange();
+        if (!pending || !(seconds > 0) || !std::isfinite(seconds)) return;
+        const PendingBurn burn = *pending;
+        pending.reset();
         VESSEL *vessel = oapiGetFocusInterface();
-        if (!vessel) return;
+        if (!vessel || vessel != burn.vessel) return;
+        const double deltaV = burn.metresPerSecond;
         VECTOR3 direction = _V(0, 0, 1);
-        if (pendingMainEngines && !MainEngineDirection(*vessel, direction)) {
+        if (burn.mainEngines && !MainEngineDirection(*vessel, direction)) {
             error = "This vessel has no net main-engine thrust direction.";
             return;
         }
@@ -97,19 +112,33 @@ public:
         }
         vessel->AddForce(direction * force, _V(0, 0, 0));
         std::snprintf(lastBurn, sizeof(lastBurn), "%s: %+.8g m/s (%s)", vessel->GetName(), deltaV,
-                      pendingMainEngines ? "main engines" : "vessel Z");
+                      burn.mainEngines ? "main engines" : "vessel Z");
     }
 
 private:
+    void OnClose() override { pending.reset(); }
+
+    void DiscardAfterFocusChange()
+    {
+        if (pending && pending->focusGeneration != focusGeneration.load()) {
+            pending.reset();
+            error = "Burn cancelled because vessel focus changed.";
+        }
+    }
+
     void OnDraw() override
     {
+        DiscardAfterFocusChange();
         if (ImGui::InputTextWithHint("Delta-v", "km/s, or e.g. 25 m/s", input, sizeof(input))) error = nullptr;
         if (ImGui::RadioButton("Vessel +Z", !useMainEngines)) useMainEngines = false;
         ImGui::SameLine();
         if (ImGui::RadioButton("Main engines", useMainEngines)) useMainEngines = true;
         if (ImGui::Button("Execute Burn")) {
-            if (ParseDeltaV(input, pendingMetresPerSecond)) {
-                pendingMainEngines = useMainEngines;
+            pending.reset();
+            double deltaV;
+            if (ParseDeltaV(input, deltaV)) {
+                const auto generation = focusGeneration.load();
+                if (deltaV != 0) pending = PendingBurn{deltaV, useMainEngines, oapiGetFocusInterface(), generation};
                 error = nullptr;
             } else {
                 error = "Enter a number in km/s or m/s.";
@@ -118,15 +147,15 @@ private:
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) active = false;
         if (error) ImGui::TextWrapped("%s", error);
+        if (pending) ImGui::TextUnformatted("Queued for the next physics step.");
         if (lastBurn[0]) ImGui::TextWrapped("%s", lastBurn);
     }
 
     int command;
     char input[64]{};
     char lastBurn[160]{};
-    double pendingMetresPerSecond = 0;
+    std::optional<PendingBurn> pending;
     bool useMainEngines = false;
-    bool pendingMainEngines = false;
     const char *error = nullptr;
 };
 
@@ -172,4 +201,9 @@ DLLCLBK void opcCloseRenderViewport() { dialog->Reset(); }
 DLLCLBK void opcPreStep(double, double simdt, double)
 {
     dialog->PreStep(simdt);
+}
+
+DLLCLBK void opcFocusChanged(OBJHANDLE current, OBJHANDLE previous)
+{
+    if (current != previous) ++focusGeneration;
 }
