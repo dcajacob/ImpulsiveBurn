@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 import subprocess
+import sys
 
 HERE = Path(__file__).resolve().parent
 CONFIG = r"""ConfigDir = .\Config\
@@ -34,7 +35,10 @@ def click(replay, tick, x, y):
 def fly(args, name, step, text='', main=False, cancel=False, station=False, paused=''):
     out = args.output / name
     out.mkdir(parents=True, exist_ok=False)
-    (out / 'Orbiter.cfg').write_text(CONFIG)
+    config = CONFIG
+    if sys.platform == 'darwin':
+        config += '\nImGui_ManuscriptFontFile = Fonts/Cousine-Regular.ttf\n'
+    (out / 'Orbiter.cfg').write_text(config)
     (out / 'menu-evidence.enabled').touch()
     replay = ['tick,phase,action,value', '3,pre,key,29', '3,pre,key,62',
               '4,pre,key,-62', '4,pre,key,-29']

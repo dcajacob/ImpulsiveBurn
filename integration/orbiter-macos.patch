@@ -1,0 +1,82 @@
+diff --git a/Src/Orbiter/Production/NativeApplication.cpp b/Src/Orbiter/Production/NativeApplication.cpp
+index 2d9527e..f0f98a3 100644
+--- a/Src/Orbiter/Production/NativeApplication.cpp
++++ b/Src/Orbiter/Production/NativeApplication.cpp
+@@ -252,6 +252,9 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
+     bool soundPaused = true;
+ #ifdef ORBITER_NATIVE_COCKPIT
+     NativeAnnotations annotations;
++    std::unique_ptr<NativeModule> impulsiveBurn;
++    void (*burnFocusChanged)(OBJHANDLE, OBJHANDLE) = nullptr;
++    void (*burnPreStep)(double, double, double) = nullptr;
+     std::string playbackDirectory;
+     std::ifstream systemPlayback;
+     bool recording=false;
+@@ -771,6 +774,9 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
+         if(playback && system)EndPlayback();
+ #ifdef ORBITER_NATIVE_COCKPIT
+         if(scenarioInterpreter) {oapiDelInterpreter(scenarioInterpreter);scenarioInterpreter=nullptr;}
++        burnFocusChanged = nullptr;
++        burnPreStep = nullptr;
++        impulsiveBurn.reset();
+ #endif
+         if(render.graphics)render.graphics->CloseSession();
+         if(baseResources){Base::DestroyStaticDeviceObjects();baseResources=false;}
+@@ -820,9 +826,11 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
+ #endif
+ #ifdef ORBITER_NATIVE_COCKPIT
+         bool terminalMfdRequested=false;
++        bool impulsiveBurnRequested=false;
+         for(const auto& plugin:settings.GetActiveModules()) {
+-            if(CompareText(plugin.c_str(),"LuaMFD"))unsupported("application plugins in this external-view host");
+-            terminalMfdRequested=true;
++            if(!CompareText(plugin.c_str(),"LuaMFD"))terminalMfdRequested=true;
++            else if(!CompareText(plugin.c_str(),"ImpulsiveBurn"))impulsiveBurnRequested=true;
++            else unsupported("the requested application plugin");
+         }
+ #else
+         if(!settings.GetActiveModules().empty())unsupported("application plugins in this external-view host");
+@@ -923,6 +931,12 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
+         }
+         CreateCockpitGui();guiCreated=true;
+         render.graphics->InitGui();
++        if (impulsiveBurnRequested) {
++            impulsiveBurn = std::make_unique<NativeModule>(
++                resources.modules.Resolve("Plugin/ImpulsiveBurn.so"), ORBITER_NATIVE_PLUGIN, this);
++            burnFocusChanged = reinterpret_cast<decltype(burnFocusChanged)>(impulsiveBurn->Symbol("opcFocusChanged"));
++            burnPreStep = reinterpret_cast<decltype(burnPreStep)>(impulsiveBurn->Symbol("opcPreStep"));
++        }
+         static bool modesRegistered=false;if(!modesRegistered){Instrument::RegisterBuiltinModes();modesRegistered=true;}
+         if(terminalMfdRequested)scripts.LoadTerminalMfd();
+         Instrument::GlobalInit(render.graphics);instrumentResources=true;
+@@ -1183,6 +1197,7 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
+     void ModuleFocusChanged(Vessel* now,Vessel* previous) override {
+         LifetimeEvent("module.focus",now->Name(),previous?previous->Name():"");
+ #ifdef ORBITER_NATIVE_COCKPIT
++        if (burnFocusChanged) burnFocusChanged(now, previous);
+         if(settings.CfgRecPlayPrm.bRecordFocus)RecordSystemEvent("FOCUS",now->Name());
+ #endif
+     }
+@@ -1248,6 +1263,7 @@ struct Runtime final:BodyServices,RigidBodyServices,SurfaceServices,NavigationSe
+ #ifdef ORBITER_NATIVE_COCKPIT
+         if(playbackTrace.is_open() && !completedTicks)playback_observation::Row(playbackTrace,0);
+         if(!cockpitObserved && render.camera->IsInternal()){CockpitSnapshot();cockpitObserved=true;}
++        if (burnPreStep) burnPreStep(time.SimT0, time.SimDT, time.MJD0);
+ #endif
+         for(UInt32 i=0;i<system->nVessel();++i)system->GetVessel(i)->ModulePreStep(time.SimT0,time.SimDT,time.MJD0);}
+     void PlaybackStep() override {
+diff --git a/Src/Orbiter/Production/NativeVessels.cmake b/Src/Orbiter/Production/NativeVessels.cmake
+index 9a38e97..cf0d34e 100644
+--- a/Src/Orbiter/Production/NativeVessels.cmake
++++ b/Src/Orbiter/Production/NativeVessels.cmake
+@@ -31,6 +31,10 @@ add_dependencies(production_native_vessel_observer native_shuttlepb)
+ add_executable(orbiter-production NativeApplication.cpp)
+ target_link_libraries(orbiter-production PRIVATE orbiter_production_vessels)
+ add_dependencies(orbiter-production native_shuttlepb)
++if(ORBITER_BUILD_NATIVE_COCKPIT)
++    add_subdirectory(../../Plugin/ImpulsiveBurn "${PROJECT_BINARY_DIR}/impulsive-burn")
++    add_dependencies(orbiter-production ImpulsiveBurn)
++endif()
+ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
+     include("${CMAKE_CURRENT_LIST_DIR}/../../../Sound/XRSound/src/NativeXRSound.cmake")
+     if(NOT APPLE)
